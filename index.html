@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>線上課程後製 × AI 協作工作流｜分享</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg0: #0b1120;
+    --bg1: #0f172a;
+    --bg2: #111827;
+    --ink: #f1f5f9;
+    --ink-dim: #94a3b8;
+    --line: rgba(148,163,184,.18);
+    --cyan: #22d3ee;
+    --purple: #a78bfa;
+    --card: rgba(30,41,59,.55);
+  }
+  html, body {
+    height: 100%;
+    background: radial-gradient(1200px 700px at 70% -10%, #1e293b 0%, var(--bg0) 55%);
+    font-family: "PingFang TC", -apple-system, "Microsoft JhengHei", sans-serif;
+    color: var(--ink);
+    overflow: hidden;
+  }
+  #viewport { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage {
+    width: 1280px; height: 720px; position: relative;
+    transform-origin: center center;
+    background: linear-gradient(135deg, var(--bg1), var(--bg2));
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0,0,0,.55);
+  }
+  #stage::before {
+    content: ""; position: absolute; width: 520px; height: 520px; right: -160px; top: -180px;
+    background: radial-gradient(circle, rgba(34,211,238,.16), transparent 60%);
+    pointer-events: none;
+  }
+  #stage::after {
+    content: ""; position: absolute; width: 480px; height: 480px; left: -180px; bottom: -200px;
+    background: radial-gradient(circle, rgba(167,139,250,.16), transparent 60%);
+    pointer-events: none;
+  }
+
+  .slide {
+    position: absolute; inset: 0; padding: 60px 72px;
+    display: none; flex-direction: column;
+    opacity: 0; transition: opacity .35s ease;
+  }
+  .slide.active { display: flex; opacity: 1; }
+
+  .kicker {
+    font-size: 15px; letter-spacing: .18em; color: var(--cyan);
+    text-transform: uppercase; margin-bottom: 16px; font-weight: 600;
+  }
+  .title {
+    font-size: 40px; line-height: 1.25; font-weight: 800; letter-spacing: .01em;
+    margin-bottom: 24px;
+  }
+  .grad {
+    background: linear-gradient(100deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lead { font-size: 24px; line-height: 1.7; color: var(--ink); max-width: 1000px; }
+  .dim { color: var(--ink-dim); }
+  ul.points { list-style: none; display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
+  ul.points li { font-size: 23px; line-height: 1.5; padding-left: 30px; position: relative; }
+  ul.points li::before {
+    content: ""; position: absolute; left: 0; top: 13px; width: 11px; height: 11px;
+    border-radius: 50%; background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
+  }
+
+  .cards { display: flex; gap: 22px; margin-top: 10px; flex-wrap: wrap; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    padding: 24px 24px; flex: 1; min-width: 220px;
+    backdrop-filter: blur(6px);
+  }
+  .card .n {
+    font-size: 14px; font-weight: 700; color: var(--purple); letter-spacing: .12em;
+    margin-bottom: 12px;
+  }
+  .card h3 { font-size: 22px; margin-bottom: 10px; line-height: 1.4; }
+  .card p { font-size: 18px; line-height: 1.6; color: var(--ink-dim); }
+
+  /* 四步 */
+  .steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-top: 8px; }
+
+  /* 垂直列卡（P3／P4） */
+  .vlist { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; }
+  .vrow {
+    display: flex; gap: 28px; align-items: center;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 28px; backdrop-filter: blur(6px);
+  }
+  .vrow .vleft { flex: none; width: 236px; }
+  .vrow .vleft .n { font-size: 14px; font-weight: 700; color: var(--purple); letter-spacing: .1em; margin-bottom: 6px; }
+  .vrow .vleft h3 { font-size: 23px; line-height: 1.3; }
+  .vrow .vright { flex: 1; font-size: 19px; line-height: 1.6; color: var(--ink-dim); }
+
+  /* 時間軸 */
+  .timeline { margin-top: 46px; position: relative; height: 360px; }
+  .tl-line {
+    position: absolute; top: 178px; left: 30px; right: 30px; height: 3px;
+    background: linear-gradient(90deg, var(--cyan), var(--purple));
+    border-radius: 3px;
+  }
+  .tl-nodes { position: absolute; inset: 0; display: flex; justify-content: space-between; padding: 0 12px; }
+  .tl { width: 16%; position: relative; display: flex; flex-direction: column; align-items: center; }
+  .tl .dot {
+    position: absolute; top: 170px; width: 19px; height: 19px; border-radius: 50%;
+    background: var(--bg1); border: 3px solid var(--cyan);
+    box-shadow: 0 0 14px var(--cyan); z-index: 2;
+  }
+  .tl:nth-child(even) .dot { border-color: var(--purple); box-shadow: 0 0 14px var(--purple); }
+  .tl .step-no { position: absolute; top: 150px; font-size: 13px; color: var(--ink-dim); }
+  .tl .lab {
+    position: absolute; width: 168px; text-align: center; font-size: 18px; line-height: 1.35; font-weight: 700;
+  }
+  .tl:nth-child(odd) .lab { top: 28px; }
+  .tl:nth-child(even) .lab { top: 214px; }
+  .tl .lab .sub { display: block; font-size: 13px; color: var(--cyan); font-weight: 500; margin-top: 6px; line-height: 1.4; }
+  .tl:nth-child(odd) .lab .sub { color: var(--ink-dim); }
+
+  /* 安裝清單 */
+  .install { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .install .lbl { font-size: 15px; color: var(--ink-dim); margin-right: 4px; letter-spacing: .06em; }
+  .install .chip { font-size: 16px; color: var(--cyan); border: 1px solid rgba(34,211,238,.4); border-radius: 999px; padding: 6px 14px; }
+  .install .note { width: 100%; font-size: 16px; color: var(--ink-dim); margin-top: 6px; }
+
+  /* 截圖＋說明線 */
+  .demo { display: flex; gap: 40px; margin-top: 14px; align-items: center; }
+  .demo .shotwrap { position: relative; width: 700px; flex: none; }
+  .demo .shotwrap img {
+    width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block;
+    box-shadow: 0 12px 34px rgba(0,0,0,.45); background: #fff;
+  }
+  .demo .ring {
+    position: absolute; border: 2.5px solid var(--cyan); border-radius: 8px;
+    box-shadow: 0 0 18px rgba(34,211,238,.65); pointer-events: none;
+  }
+  .demo .notes { display: flex; flex-direction: column; gap: 28px; flex: 1; }
+  .demo .nc { position: relative; padding-left: 34px; }
+  .demo .nc::before {
+    content: ""; position: absolute; left: 0; top: 9px; width: 22px; height: 2px;
+    background: var(--cyan); box-shadow: 0 0 8px var(--cyan);
+  }
+  .demo .nc::after {
+    content: ""; position: absolute; left: 19px; top: 4px; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan);
+  }
+  .demo .nc h3 { font-size: 24px; margin-bottom: 8px; line-height: 1.3; color: var(--cyan); }
+  .demo .nc p { font-size: 19px; color: var(--ink-dim); line-height: 1.6; }
+
+  /* 質化前後對比 */
+  .compare {
+    display: grid; grid-template-columns: 1fr 1fr; margin-top: 18px;
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  }
+  .compare > div {
+    padding: 15px 26px; border-bottom: 1px solid var(--line);
+    font-size: 19px; line-height: 1.5;
+  }
+  .compare .right { background: rgba(34,211,238,.06); }
+  .compare .head { font-weight: 800; font-size: 18px; letter-spacing: .04em; }
+  .compare .head.left { color: var(--ink-dim); }
+  .compare .head.right { color: var(--cyan); }
+
+  /* 現況提示框 */
+  .nowbox {
+    margin-top: 26px; background: rgba(167,139,250,.08);
+    border: 1px solid rgba(167,139,250,.4); border-radius: 14px; padding: 20px 26px;
+    font-size: 21px; line-height: 1.6;
+  }
+  .nowbox b { color: var(--purple); letter-spacing: .06em; }
+
+  .closing { display: flex; flex-direction: column; justify-content: center; height: 100%; }
+  .big { font-size: 46px; font-weight: 800; line-height: 1.3; max-width: 1000px; }
+
+  /* cover */
+  .cover { justify-content: center; }
+  .cover .eyebrow { font-size: 17px; letter-spacing: .22em; color: var(--cyan); margin-bottom: 24px; }
+  .cover h1 { font-size: 50px; font-weight: 900; line-height: 1.28; margin-bottom: 30px; }
+  .cover .by { margin-top: 14px; font-size: 19px; color: var(--ink); }
+  .cover .by span { color: var(--cyan); }
+
+  /* footer / 控制 */
+  .pagenum { position: absolute; bottom: 24px; right: 32px; font-size: 14px; color: var(--ink-dim); font-family: "SF Mono", Menlo, monospace; }
+  .brandfoot { position: absolute; bottom: 24px; left: 32px; font-size: 14px; color: var(--ink-dim); }
+  #dots { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 50; }
+  #dots .d { width: 9px; height: 9px; border-radius: 50%; background: rgba(148,163,184,.35); cursor: pointer; transition: all .2s; }
+  #dots .d.on { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); transform: scale(1.2); }
+  .hint { position: fixed; bottom: 18px; right: 20px; font-size: 12px; color: rgba(148,163,184,.6); z-index: 50; }
+
+  .tagrow { display: flex; gap: 12px; margin-top: 26px; flex-wrap: wrap; }
+  .tag { font-size: 16px; color: var(--cyan); border: 1px solid rgba(34,211,238,.4); border-radius: 999px; padding: 6px 16px; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+
+    <!-- 01 封面 -->
+    <section class="slide cover active">
+      <div class="eyebrow">AI 交流分享會</div>
+      <h1>我如何把線上課程後製，<br>拆解成一套可以跟 <span class="grad">AI 協作</span> 的工作流程</h1>
+      <div class="by">分享者：<span>吱吱</span></div>
+      <div class="pagenum">01 / 12</div>
+    </section>
+
+    <!-- 02 痛點 -->
+    <section class="slide">
+      <div class="kicker">先說我的日常</div>
+      <h2 class="title">一支課程影片，到交付要做這些</h2>
+      <ul class="points">
+        <li>把錄好的影片轉成逐字稿</li>
+        <li>逐句判斷哪裡保留、哪裡該剪掉</li>
+        <li>把每一頁簡報對到影片的秒數</li>
+        <li>一句一句校對字幕</li>
+      </ul>
+      <div class="lead" style="margin-top:34px;">全部手工，重複又耗時。<span class="dim">每接一個案子，就再從頭來一次。</span></div>
+      <div class="pagenum">02 / 12</div>
+    </section>
+
+    <!-- 03 為什麼適合做成 skill -->
+    <section class="slide">
+      <div class="kicker">為什麼是課程後製</div>
+      <h2 class="title">這份工作，天生<span class="grad">適合做成一套 skill</span></h2>
+      <div class="vlist">
+        <div class="vrow">
+          <div class="vleft"><div class="n">流程明確</div><h3>步驟是固定的</h3></div>
+          <div class="vright">轉逐字稿 → 給剪輯腳本 → 搭簡報並給 A copy 回饋 → 給 B copy 回饋 → 校對字幕。每一步都接得起來。</div>
+        </div>
+        <div class="vrow">
+          <div class="vleft"><div class="n">標準明確</div><h3>驗收什麼很清楚</h3></div>
+          <div class="vright">順剪要把口誤、過長空白剪掉；發散型的講師要幫他精煉內容。這些判斷標準，在過去接案裡已經累積成型。</div>
+        </div>
+        <div class="vrow">
+          <div class="vleft"><div class="n">手工很多</div><h3>全是一兩秒的細活</h3></div>
+          <div class="vright">對秒數、對畫面、刪贅字，常常是一兩秒之差。件件用手做，要花掉大量時間。</div>
+        </div>
+      </div>
+      <div class="lead" style="margin-top:30px;">流程固定、標準清楚、重複又瑣碎，<span class="grad">正好是值得交給工具的工作</span>。</div>
+      <div class="pagenum">03 / 12</div>
+    </section>
+
+    <!-- 04 核心方法 -->
+    <section class="slide">
+      <div class="kicker">核心方法</div>
+      <h2 class="title">怎麼把工作流拆解成 <span class="grad">AI 能接手</span> 的工具</h2>
+      <div class="vlist">
+        <div class="vrow"><div class="vleft"><div class="n">第一步</div><h3>把流程講清楚</h3></div><div class="vright">先把自己的工作流寫出來，分成幾個明確階段。講不清楚的，AI 也接不了。</div></div>
+        <div class="vrow"><div class="vleft"><div class="n">第二步</div><h3>畫出人與機器的界線</h3></div><div class="vright">每個階段標出「機器能做」與「只有人能判斷」的部分。</div></div>
+        <div class="vrow"><div class="vleft"><div class="n">第三步</div><h3>人機分工定錨</h3></div><div class="vright">人當指揮官，負責決策與定稿；AI 嚴謹執行，並主動把疑點全攤開。</div></div>
+        <div class="vrow"><div class="vleft"><div class="n">第四步</div><h3>邊用邊長</h3></div><div class="vright">不求一次設計完整，讓工具隨真實需求一塊塊長出來。</div></div>
+      </div>
+      <div class="pagenum">04 / 12</div>
+    </section>
+
+    <!-- 05 系統全貌時間軸 -->
+    <section class="slide">
+      <div class="kicker">一張圖看懂整套系統</div>
+      <h2 class="title">每一次升級，都是被一個<span class="grad">痛點逼出來的</span></h2>
+      <div class="timeline">
+        <div class="tl-line"></div>
+        <div class="tl-nodes">
+          <div class="tl"><div class="lab">只能轉逐字稿<span class="sub">起點：本機 Whisper</span></div><div class="step-no">①</div><div class="dot"></div></div>
+          <div class="tl"><div class="lab">剪輯腳本＋快捷鍵<span class="sub">痛點：滑鼠微調秒數太累</span></div><div class="step-no">②</div><div class="dot"></div></div>
+          <div class="tl"><div class="lab">A copy 將秒數與簡報對齊<span class="sub">痛點：簡報要逐頁對秒數</span></div><div class="step-no">③</div><div class="dot"></div></div>
+          <div class="tl"><div class="lab">剪輯師版部署<span class="sub">痛點：影片過大無法直接部署，輸出一個簡報對照表格的版本</span></div><div class="step-no">④</div><div class="dot"></div></div>
+          <div class="tl"><div class="lab">VAD＋簡轉繁<span class="sub">痛點：逐字稿吃掉空白、冒簡體</span></div><div class="step-no">⑤</div><div class="dot"></div></div>
+          <div class="tl"><div class="lab">B copy＋字幕校對<span class="sub">痛點：SRT 錯字要能直接改</span></div><div class="step-no">⑥</div><div class="dot"></div></div>
+        </div>
+      </div>
+      <div class="pagenum">05 / 12</div>
+    </section>
+
+    <!-- 06 問題→改善＋安裝清單 -->
+    <section class="slide">
+      <div class="kicker">遇到的問題 → 我做了什麼</div>
+      <h2 class="title">卡關的地方，<span class="grad">跟 Claude 一個個解掉</span></h2>
+      <div class="cards">
+        <div class="card">
+          <div class="n">問題：手一直離開鍵盤</div>
+          <h3>加上快捷鍵</h3>
+          <p>每次微調秒數、編輯表格都要移動滑鼠很慢。改成標點、跳秒、加總都用鍵盤完成。</p>
+        </div>
+        <div class="card">
+          <div class="n">問題：逐字稿吃掉空白</div>
+          <h3>VAD＋簡轉繁</h3>
+          <p>逐字稿會把停頓、贅詞修掉，光看文字會漏掉該剪的空白。VAD 從聲音抓真實停頓補回來；簡轉繁避免冒出簡體字。</p>
+        </div>
+        <div class="card">
+          <div class="n">問題：字幕還有錯字</div>
+          <h3>HTML 直接改 SRT</h3>
+          <p>B copy 之後還要校字幕。改成在 HTML 裡直接修，改完直接寫回原本的 SRT 檔。</p>
+        </div>
+      </div>
+      <div class="install">
+        <span class="lbl">實際裝的工具</span>
+        <span class="chip">mlx-whisper 轉逐字稿</span>
+        <span class="chip">ffmpeg 解碼</span>
+        <span class="chip">OpenCC 簡轉繁</span>
+        <span class="chip">Silero VAD 抓停頓</span>
+        <span class="chip">文字 detector 掃贅詞</span>
+        <span class="note">全部本機、免費，客戶素材不外流。有類似需求的人可以直接照著裝。</span>
+      </div>
+      <div class="pagenum">06 / 12</div>
+    </section>
+
+    <!-- 07 成果一 剪輯腳本（截圖＋說明線） -->
+    <section class="slide">
+      <div class="kicker">成果展示　1 / 3</div>
+      <h2 class="title">互動剪輯腳本</h2>
+      <div class="demo">
+        <div class="shotwrap">
+          <img src="img/editscript.png" alt="互動剪輯腳本">
+        </div>
+        <div class="notes">
+          <div class="nc">
+            <h3>D／F 快捷鍵標剪輯點</h3>
+            <p>左右手分工，邊聽邊蓋章，整段都不用碰滑鼠。</p>
+          </div>
+          <div class="nc sub">
+            <h3>雙擊時碼直接跳秒</h3>
+            <p>想確認哪一句，點一下就跳到影片那一秒。</p>
+          </div>
+          <div class="nc sub">
+            <h3>自動加總、自動存檔</h3>
+            <p>剪完自動算好片長、寫回檔案，不怕忘了存。</p>
+          </div>
+        </div>
+      </div>
+      <div class="pagenum">07 / 12</div>
+    </section>
+
+    <!-- 08 成果二 兩條線抓問題 -->
+    <section class="slide">
+      <div class="kicker">成果展示　2 / 3</div>
+      <h2 class="title">兩條線一起抓問題</h2>
+      <div class="cards">
+        <div class="card"><div class="n">文字層</div><h3>detector</h3><p>掃描逐字稿，找贅詞、相鄰重複、NG 句。</p></div>
+        <div class="card"><div class="n">聲學層</div><h3>VAD 真實停頓</h3><p>從聲音抓真實的靜音，補回逐字稿會吃掉的長停頓。</p></div>
+      </div>
+      <div class="nowbox">
+        <b>現況　</b>已經比純看逐字稿更能抓到空白和贅詞，但準確度還有進步空間，這是下一個要努力的目標。
+      </div>
+      <div class="lead" style="margin-top:24px;">機器先把疑點標出來，<span class="grad">我只要做微調</span>。</div>
+      <div class="pagenum">08 / 12</div>
+    </section>
+
+    <!-- 09 成果三 B copy（截圖＋說明線） -->
+    <section class="slide">
+      <div class="kicker">成果展示　3 / 3</div>
+      <h2 class="title">B copy 成品審核界面</h2>
+      <div class="demo">
+        <div class="shotwrap">
+          <img src="img/bcopy_audit.png" alt="B copy 成品審核界面">
+        </div>
+        <div class="notes">
+          <div class="nc">
+            <h3>字幕直接改、直接寫回 SRT</h3>
+            <p>在這個畫面校字幕，改完就覆蓋原本的 SRT 檔，不用另外開軟體。</p>
+          </div>
+          <div class="nc sub">
+            <h3>左上看成品影片</h3>
+            <p>一邊看片，一邊確認簡報和字卡有沒有對上。</p>
+          </div>
+          <div class="nc sub">
+            <h3>一鍵匯出回饋清單</h3>
+            <p>左下填好的回饋，整理成清單交給剪輯師。</p>
+          </div>
+        </div>
+      </div>
+      <div class="pagenum">09 / 12</div>
+    </section>
+
+    <!-- 10 質化前後對比 -->
+    <section class="slide">
+      <div class="kicker">同一件事，做法變了</div>
+      <h2 class="title">工具接手後，<span class="grad">我的角色不一樣了</span></h2>
+      <div class="compare">
+        <div class="head left">以前　手工</div>
+        <div class="head right">現在　工具接手</div>
+        <div>逐句聽、逐句判斷剪不剪</div>
+        <div class="right">機器先標出疑點，我只做微調</div>
+        <div>簡報一頁頁手動對秒數</div>
+        <div class="right">配對表自動帶出秒數，我只確認</div>
+        <div>字幕一句句校、改完還要記得存</div>
+        <div class="right">改完直接覆蓋原 SRT，不怕漏存</div>
+        <div>每接一個新案，從頭再來一次</div>
+        <div class="right">建一次，每一支都能用</div>
+      </div>
+      <div class="pagenum">10 / 12</div>
+    </section>
+
+    <!-- 11 心路歷程 -->
+    <section class="slide">
+      <div class="kicker">一路走來</div>
+      <h2 class="title">先求能用，<span class="grad">再邊用邊改</span></h2>
+      <div class="lead">課程後製的步驟多、細節雜，一開始確實不知道從何下手。</div>
+      <ul class="points" style="margin-top:24px;">
+        <li>我的做法是針對當下要處理的那段工作，直接跟 AI 說清楚需求，做出一份 HTML 工具</li>
+        <li>實際使用時，每遇到一個卡點就微調一次</li>
+        <li>例如後來補上鍵盤快捷鍵，或把簡報與老師畫面，從上方左右並排改為左側上下排列</li>
+        <li>往往只是一個小調整，使用體驗就差很多</li>
+      </ul>
+      <div class="lead" style="margin-top:24px;">許多問題要真正用過才會浮現。<span class="grad">看清問題所在，回頭修改就會很快</span>。</div>
+      <div class="pagenum">11 / 12</div>
+    </section>
+
+    <!-- 12 下一步優化 -->
+    <section class="slide closing">
+      <div class="eyebrow" style="color:var(--cyan); letter-spacing:.22em; font-size:17px; margin-bottom:16px;">還沒做完的部分</div>
+      <div class="big">這套工作流，<span class="grad">下一步想往哪走</span></div>
+      <ul class="points" style="margin-top:28px;">
+        <li>持續縮小 AI 標出的秒數與實際剪輯點之間的落差，提高準確度</li>
+        <li>從剪輯師那裡得知，更新 XML 檔就能直接完成剪輯；下一步想嘗試在寫完剪輯腳本的同時，把影片一併剪好</li>
+        <li>這個做法是聊天時才得知的。開發工作流程時很值得多和合作對象交流，常能發現原本沒想到、其實做得到的事</li>
+      </ul>
+      <div class="tagrow">
+        <span class="tag">課程後製</span>
+        <span class="tag">AI 協作工作流</span>
+        <span class="tag">本機工具鏈</span>
+      </div>
+      <div class="brandfoot">分享者：吱吱　｜　Thank you</div>
+      <div class="pagenum">12 / 12</div>
+    </section>
+
+  </div>
+</div>
+
+<div id="dots"></div>
+<div class="hint">← → 翻頁　F 全螢幕</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  let cur = 0;
+
+  function fit() {
+    const s = document.getElementById('stage');
+    const pad = 40;
+    const sc = Math.min((window.innerWidth - pad) / 1280, (window.innerHeight - pad) / 720);
+    s.style.transform = 'scale(' + sc + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  const dotsWrap = document.getElementById('dots');
+  slides.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'd' + (i === 0 ? ' on' : '');
+    d.addEventListener('click', () => go(i));
+    dotsWrap.appendChild(d);
+  });
+  const dots = Array.from(dotsWrap.children);
+
+  function go(n) {
+    n = Math.max(0, Math.min(slides.length - 1, n));
+    slides[cur].classList.remove('active');
+    dots[cur].classList.remove('on');
+    cur = n;
+    slides[cur].classList.add('active');
+    dots[cur].classList.add('on');
+  }
+  function next() { go(cur + 1); }
+  function prev() { go(cur - 1); }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { next(); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { prev(); e.preventDefault(); }
+    else if (e.key === 'Home') { go(0); }
+    else if (e.key === 'End') { go(slides.length - 1); }
+    else if (e.key === 'f' || e.key === 'F') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
+    }
+  });
+
+  document.getElementById('stage').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (e.clientX - r.left > r.width / 2) next(); else prev();
+  });
+</script>
+</body>
+</html>
